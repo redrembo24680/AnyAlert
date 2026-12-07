@@ -88,6 +88,26 @@ export interface UserReadResponse {
     created_at: string;
     telegram_id: number | null;
     telegram_username: string | null;
+    role?: "user" | "admin";
+}
+
+export type ConsentPurpose = "email_notifications" | "telegram_notifications";
+
+export interface ConsentItem {
+    purpose: ConsentPurpose;
+    granted: boolean;
+    updated_at: string | null;
+}
+
+export interface AuditLogEntry {
+    id: number;
+    actor_id: number | null;
+    action: string;
+    resource: string;
+    result: "allowed" | "denied";
+    detail: string | null;
+    ip: string | null;
+    created_at: string;
 }
 
 export interface TelegramLinkCodeResponse {

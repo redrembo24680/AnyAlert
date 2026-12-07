@@ -5,6 +5,7 @@ import { useAuth } from "@/features/auth/contexts/AuthContext";
 import { getMe, updateMe } from "@/features/profile/api/user";
 import { getMyTrackers, deleteTracker } from "@/features/tracking/api/trackers";
 import { TelegramSection } from "@/features/auth/components/TelegramSection";
+import { ConsentSection } from "@/features/profile/components/ConsentSection";
 import type { UserReadResponse, TrackerResponse } from "@/shared/types/api";
 import Link from "next/link";
 
@@ -287,6 +288,14 @@ export default function ProfilePage() {
                             }}
                         />
                     )}
+
+                    {userData && <ConsentSection />}
+
+                    {userData?.role === "admin" && (
+                        <Link href="/admin/audit" className="admin-audit-link">
+                            🛡️ Журнал аудиту (адміністратор)
+                        </Link>
+                    )}
                 </div>
 
                 {/* Right Column: Trackers List */}
@@ -412,6 +421,16 @@ export default function ProfilePage() {
                 }
                 @media (max-width: 1024px) {
                     .profile-grid { grid-template-columns: 1fr; }
+                }
+                .profile-aside :global(.admin-audit-link) {
+                    display: block;
+                    text-align: center;
+                    padding: 0.9rem 1rem;
+                    border-radius: 16px;
+                    border: 1.5px dashed #cf5f28;
+                    color: #cf5f28;
+                    font-weight: 700;
+                    text-decoration: none;
                 }
                 .glass-card {
                     background: white;

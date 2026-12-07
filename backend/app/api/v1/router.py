@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.api.v1.endpoints.admin import router as admin_router
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.health import router as health_router
 from app.api.v1.endpoints.telegram import router as telegram_router
@@ -14,4 +15,4 @@ api_router.include_router(trackers_router, prefix="/trackers", tags=["trackers"]
 api_router.include_router(webhooks_router, prefix="/webhooks", tags=["webhooks"])
 api_router.include_router(users_router, prefix="/users", tags=["users"])
 api_router.include_router(telegram_router, tags=["telegram"])
-
+api_router.include_router(admin_router, prefix="/admin", tags=["admin"])

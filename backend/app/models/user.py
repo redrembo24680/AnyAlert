@@ -23,6 +23,10 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now())
 
+    # Role-based access control: "user" (default) or "admin"
+    role: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default="user", default="user")
+
     # Telegram integration
     telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, nullable=True, index=True)
     telegram_username: Mapped[str | None] = mapped_column(String(255), nullable=True)

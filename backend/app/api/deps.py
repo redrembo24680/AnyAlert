@@ -2,7 +2,7 @@ from typing import AsyncGenerator
 
 import logging
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt, JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -93,3 +93,25 @@ async def ensure_guest(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Ви вже увійшли в акаунт",
         )
+
+
+async def require_admin(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Allow only users with role "admin"; every denial is written to the audit log."""
+    if getattr(current_user, "role", "user") != "admin":
+        from app.services import audit_service
+        await audit_service.record(
+            action="admin_access",
+            resource=str(request.url.path),
+            result=audit_service.DENIED,
+            actor_id=current_user.id,
+            detail="role=user",
+            request=request,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Недостатньо прав",
+        )
+    return current_user

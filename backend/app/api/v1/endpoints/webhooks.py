@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 from app.dependencies import get_email_service
 from app.services.email_service import EmailService
 from app.services import telegram_service
+from app.services import audit_service, consent_service
 
 
 def _parse_iso_datetime(dt_string: str | None) -> datetime | None:
@@ -147,7 +148,7 @@ def _schedule_notification_telegram(
 
 def _schedule_all_notifications(
     email_service: EmailService,
-    user_email: str,
+    user_email: str | None,
     telegram_id: int | None,
     url: str,
     old_value: str,
@@ -155,15 +156,17 @@ def _schedule_all_notifications(
     trigger_type: str,
     tracker_id: int,
 ) -> None:
-    _schedule_notification_email(
-        email_service=email_service,
-        recipient_email=user_email,
-        url=url,
-        old_value=old_value,
-        new_value=new_value,
-        trigger_type=trigger_type,
-        tracker_id=tracker_id,
-    )
+    # user_email / telegram_id are None when the user revoked consent for that channel.
+    if user_email:
+        _schedule_notification_email(
+            email_service=email_service,
+            recipient_email=user_email,
+            url=url,
+            old_value=old_value,
+            new_value=new_value,
+            trigger_type=trigger_type,
+            tracker_id=tracker_id,
+        )
     if telegram_id:
         _schedule_notification_telegram(
             telegram_id=telegram_id,
@@ -173,6 +176,40 @@ def _schedule_all_notifications(
             trigger_type=trigger_type,
             tracker_id=tracker_id,
         )
+
+
+def _data_quality_errors(data: BaseModel) -> list[str]:
+    """Data quality rules for parser payloads.
+
+    - price / old price, when present, must be greater than 0;
+    - discount percent, when present, must be within 0..100.
+    Missing values (None) are allowed: the parser could not extract them.
+    """
+    errors: list[str] = []
+    for field in ("last_price", "last_old_price"):
+        value = getattr(data, field, None)
+        if value is not None and value <= 0:
+            errors.append(f"{field}={value} must be > 0")
+    discount = getattr(data, "last_discount_percent", None)
+    if discount is not None and not (0 <= discount <= 100):
+        errors.append(f"last_discount_percent={discount} must be within 0..100")
+    return errors
+
+
+async def _enforce_data_quality(tracker_id: int, platform: str, data: BaseModel) -> None:
+    """Reject invalid payloads with 422 and record the rejection in the audit log."""
+    errors = _data_quality_errors(data)
+    if not errors:
+        return
+    detail = "; ".join(errors)
+    logger.warning("Data quality check failed for tracker %s (%s): %s", tracker_id, platform, detail)
+    await audit_service.record(
+        action="data_quality_reject",
+        resource=f"webhooks/{tracker_id}/{platform}",
+        result=audit_service.DENIED,
+        detail=detail,
+    )
+    raise HTTPException(status_code=422, detail=detail)
 
 
 async def _evaluate_triggers_and_notify(
@@ -216,6 +253,19 @@ async def _evaluate_triggers_and_notify(
         if not user or not user.email:
             return
 
+        # Consent management: notify only through channels the user agreed to.
+        email_allowed = await consent_service.has_consent(db, user.id, "email_notifications")
+        telegram_allowed = await consent_service.has_consent(db, user.id, "telegram_notifications")
+        if not email_allowed and not (telegram_allowed and user.telegram_id):
+            await audit_service.record(
+                action="notification_send",
+                resource=f"trackers/{tracker_id}",
+                result=audit_service.DENIED,
+                actor_id=user.id,
+                detail="consent revoked for all channels",
+            )
+            return
+
         fired_trigger_ids: list[int] = []
 
         for trig in triggers:
@@ -234,8 +284,8 @@ async def _evaluate_triggers_and_notify(
                 )
                 _schedule_all_notifications(
                     email_service=email_service,
-                    user_email=user.email,
-                    telegram_id=user.telegram_id,
+                    user_email=user.email if email_allowed else None,
+                    telegram_id=user.telegram_id if telegram_allowed else None,
                     url=tracker.url,
                     old_value=_fmt(trig.trigger_value),
                     new_value=_fmt(new_price),
@@ -258,8 +308,8 @@ async def _evaluate_triggers_and_notify(
                 )
                 _schedule_all_notifications(
                     email_service=email_service,
-                    user_email=user.email,
-                    telegram_id=user.telegram_id,
+                    user_email=user.email if email_allowed else None,
+                    telegram_id=user.telegram_id if telegram_allowed else None,
                     url=tracker.url,
                     old_value=_fmt(trig.trigger_value),
                     new_value=_fmt(new_price),
@@ -283,8 +333,8 @@ async def _evaluate_triggers_and_notify(
                     )
                     _schedule_all_notifications(
                         email_service=email_service,
-                        user_email=user.email,
-                        telegram_id=user.telegram_id,
+                        user_email=user.email if email_allowed else None,
+                        telegram_id=user.telegram_id if telegram_allowed else None,
                         url=tracker.url,
                         old_value=_fmt(old_price),
                         new_value=_fmt(new_price),
@@ -304,8 +354,8 @@ async def _evaluate_triggers_and_notify(
                     )
                     _schedule_all_notifications(
                         email_service=email_service,
-                        user_email=user.email,
-                        telegram_id=user.telegram_id,
+                        user_email=user.email if email_allowed else None,
+                        telegram_id=user.telegram_id if telegram_allowed else None,
                         url=tracker.url,
                         old_value=_fmt(trig.trigger_value),
                         new_value=_fmt(new_price),
@@ -324,8 +374,8 @@ async def _evaluate_triggers_and_notify(
                     )
                     _schedule_all_notifications(
                         email_service=email_service,
-                        user_email=user.email,
-                        telegram_id=user.telegram_id,
+                        user_email=user.email if email_allowed else None,
+                        telegram_id=user.telegram_id if telegram_allowed else None,
                         url=tracker.url,
                         old_value=_fmt(trig.trigger_value),
                         new_value=_fmt(new_disc),
@@ -344,8 +394,8 @@ async def _evaluate_triggers_and_notify(
                     )
                     _schedule_all_notifications(
                         email_service=email_service,
-                        user_email=user.email,
-                        telegram_id=user.telegram_id,
+                        user_email=user.email if email_allowed else None,
+                        telegram_id=user.telegram_id if telegram_allowed else None,
                         url=tracker.url,
                         old_value=_fmt(trig.trigger_value),
                         new_value=_fmt(new_cash),
@@ -372,8 +422,8 @@ async def _evaluate_triggers_and_notify(
                     )
                     _schedule_all_notifications(
                         email_service=email_service,
-                        user_email=user.email,
-                        telegram_id=user.telegram_id,
+                        user_email=user.email if email_allowed else None,
+                        telegram_id=user.telegram_id if telegram_allowed else None,
                         url=tracker.url,
                         old_value=_fmt(trig.trigger_value),
                         new_value=_fmt(new_price),
@@ -434,6 +484,8 @@ async def webhook_rozetka(
     
     if not tracker:
         raise HTTPException(status_code=404, detail="Tracker not found")
+
+    await _enforce_data_quality(tracker_id, "rozetka", data)
     
     existing_stmt = select(RozetkaTrackerData).where(
         RozetkaTrackerData.tracker_id == tracker_id
@@ -519,6 +571,8 @@ async def webhook_olx(
     
     if not tracker:
         raise HTTPException(status_code=404, detail="Tracker not found")
+
+    await _enforce_data_quality(tracker_id, "olx", data)
     
     existing_stmt = select(OlxTrackerData).where(
         OlxTrackerData.tracker_id == tracker_id
@@ -592,6 +646,8 @@ async def webhook_prom(
     
     if not tracker:
         raise HTTPException(status_code=404, detail="Tracker not found")
+
+    await _enforce_data_quality(tracker_id, "prom", data)
     
     existing_stmt = select(PromTrackerData).where(
         PromTrackerData.tracker_id == tracker_id
@@ -673,6 +729,8 @@ async def webhook_allo(
     
     if not tracker:
         raise HTTPException(status_code=404, detail="Tracker not found")
+
+    await _enforce_data_quality(tracker_id, "allo", data)
     
     existing_stmt = select(AlloTrackerData).where(
         AlloTrackerData.tracker_id == tracker_id
@@ -759,6 +817,8 @@ async def webhook_comfy(
     
     if not tracker:
         raise HTTPException(status_code=404, detail="Tracker not found")
+
+    await _enforce_data_quality(tracker_id, "comfy", data)
     
     existing_stmt = select(ComfyTrackerData).where(
         ComfyTrackerData.tracker_id == tracker_id
@@ -839,6 +899,8 @@ async def webhook_comfy_offers(
     
     if not tracker:
         raise HTTPException(status_code=404, detail="Tracker not found")
+
+    await _enforce_data_quality(tracker_id, "comfy-offers", data)
 
     existing_stmt = select(ComfyOffersData).where(
         ComfyOffersData.tracker_id == tracker_id
@@ -925,6 +987,8 @@ async def webhook_foxtrot(
     
     if not tracker:
         raise HTTPException(status_code=404, detail="Tracker not found")
+
+    await _enforce_data_quality(tracker_id, "foxtrot", data)
     
     existing_stmt = select(FoxtrotTrackerData).where(
         FoxtrotTrackerData.tracker_id == tracker_id
@@ -1005,6 +1069,8 @@ async def webhook_foxtrot_offers(
     
     if not tracker:
         raise HTTPException(status_code=404, detail="Tracker not found")
+
+    await _enforce_data_quality(tracker_id, "foxtrot-offers", data)
 
     existing_stmt = select(FoxtrotOffersData).where(
         FoxtrotOffersData.tracker_id == tracker_id

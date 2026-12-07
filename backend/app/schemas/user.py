@@ -18,6 +18,7 @@ class UserRead(UserBase):
     created_at: datetime
     telegram_id: int | None = None
     telegram_username: str | None = None
+    role: str = "user"
 
     model_config = {"from_attributes": True}
 
@@ -26,3 +27,14 @@ class UserUpdate(BaseModel):
     full_name: str | None = None
     email: EmailStr | None = None
 
+
+
+class ConsentItem(BaseModel):
+    purpose: str
+    granted: bool
+    updated_at: datetime | None = None
+
+
+class ConsentUpdate(BaseModel):
+    purpose: str
+    granted: bool

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
@@ -8,6 +8,7 @@ from app.models.user import User
 from app.models.tracker import ProductTracker, ProductTrackerTrigger
 from app.schemas.tracker import TrackerCreate, TrackerResponse, TrackerWithTriggersResponse
 from app.services.email_service import EmailService
+from app.services import audit_service
 
 router = APIRouter()
 
@@ -30,6 +31,7 @@ async def get_active_trackers(db: AsyncSession = Depends(get_db)):
 
 @router.get("/", response_model=list[TrackerResponse])
 async def get_my_trackers(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -41,12 +43,17 @@ async def get_my_trackers(
     ).options(joinedload(ProductTracker.triggers))
     result = await db.execute(stmt)
     trackers = result.unique().scalars().all()
+    await audit_service.record(
+        action="tracker_list", resource="trackers",
+        actor_id=current_user.id, request=request,
+    )
     return trackers
 
 
 @router.post("/", response_model=TrackerResponse)
 async def create_tracker(
     tracker_in: TrackerCreate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -98,6 +105,11 @@ async def create_tracker(
         db.add(trigger)
         await db.commit()
         await db.refresh(parent_tracker)
+        await audit_service.record(
+            action="tracker_create", resource=f"trackers/{parent_tracker.id}",
+            actor_id=current_user.id, detail=f"trigger={tracker_in.trigger_type}",
+            request=request,
+        )
         return parent_tracker
 
     # No existing active tracker — create the tracker with trigger
@@ -119,12 +131,18 @@ async def create_tracker(
     db.add(trigger)
     await db.commit()
     await db.refresh(tracker)
+    await audit_service.record(
+        action="tracker_create", resource=f"trackers/{tracker.id}",
+        actor_id=current_user.id, detail=f"trigger={tracker_in.trigger_type}",
+        request=request,
+    )
     return tracker
 
 
 @router.delete("/{tracker_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_tracker(
     tracker_id: int,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -139,8 +157,18 @@ async def delete_tracker(
     tracker = result.scalars().first()
 
     if not tracker:
+        # Either the tracker does not exist or it belongs to another user.
+        await audit_service.record(
+            action="tracker_delete", resource=f"trackers/{tracker_id}",
+            result=audit_service.DENIED, actor_id=current_user.id,
+            detail="not found or not owner", request=request,
+        )
         raise HTTPException(status_code=404, detail="Tracker not found")
 
     await db.delete(tracker)
     await db.commit()
+    await audit_service.record(
+        action="tracker_delete", resource=f"trackers/{tracker_id}",
+        actor_id=current_user.id, request=request,
+    )
     return None
