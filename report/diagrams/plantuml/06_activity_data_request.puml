@@ -1,0 +1,39 @@
+@startuml 06_activity_data_request
+!include common.iuml
+title Activity — запит даних з перевіркою прав і аудитом
+|Користувач|
+start
+:Запит даних\nGET /api/v1/trackers;
+|Backend (FastAPI)|
+if (Токен дійсний?) then (ні)
+  :401; <<#F8E1E1>>
+  stop
+endif
+if (Роль дозволяє?) then (ні)
+  :Відмова 403; <<#F8E1E1>>
+  |PostgreSQL|
+  :Запис в AuditLog (denied);
+  |Користувач|
+  :Отримати 403;
+  stop
+endif
+|Backend (FastAPI)|
+if (Дані персональні?) then (так)
+  if (Є згода?) then (ні)
+    :Відмова 403; <<#F8E1E1>>
+    |PostgreSQL|
+    :Запис в AuditLog (denied);
+    |Користувач|
+    :Отримати 403;
+    stop
+  endif
+endif
+|Backend (FastAPI)|
+:Підготувати дані;
+|PostgreSQL|
+:SELECT;
+:Запис в AuditLog (allowed);
+|Користувач|
+:Отримати дані;
+stop
+@enduml

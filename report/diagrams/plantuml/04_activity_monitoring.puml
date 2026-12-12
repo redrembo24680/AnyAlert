@@ -1,0 +1,38 @@
+@startuml 04_activity_monitoring
+!include common.iuml
+title Activity — цикл моніторингу цін
+|Parser (Celery)|
+start
+:Celery Beat: кожні 10 хв;
+:Отримати активні трекери;
+repeat
+  :Парсинг сторінки (Playwright);
+repeat while (Дані отримано?) is (ні, повтор через 60 с, до 3 разів)
+-> так;
+|Backend (FastAPI)|
+:POST /webhooks/{id}/{platform};
+if (Схема валідна?) then (ні)
+  :422; <<#F8E1E1>>
+  stop
+endif
+if (Трекер існує?) then (ні)
+  :404; <<#F8E1E1>>
+  stop
+endif
+if (Якість даних ок?\nціна > 0, знижка 0..100) then (ні)
+  :422 + запис в AuditLog (denied); <<#F8E1E1>>
+  stop
+endif
+:Зберегти *TrackerData;
+:Перевірити тригери;
+if (Тригер спрацював?) then (так)
+  if (Є згода на канал?) then (так)
+    |Користувач|
+    :Сповіщення (Telegram, email);
+  else (ні)
+    |Backend (FastAPI)|
+    :AuditLog: notification_send denied;
+  endif
+endif
+stop
+@enduml

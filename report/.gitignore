@@ -1,0 +1,6 @@
+# PlantUML jar is downloaded locally, not stored in git
+diagrams/plantuml/tools/
+# Intermediate renders; final images live in diagrams/*.png
+diagrams/plantuml/png/
+# Word export is regenerated from the report document
+*.docx

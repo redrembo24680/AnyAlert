@@ -1,0 +1,21 @@
+@startuml 07_sequence_data_request
+!include common.iuml
+title Sequence — запит даних: аудит і при дозволі, і при відмові
+actor "Користувач" as U
+participant "Frontend (Next.js)" as F
+participant "Backend API" as API
+database "PostgreSQL" as DB
+U -> F : 1. відкрити «Мої трекери»
+F -> API : 2. GET /trackers + JWT
+API -> API : 3. перевірка JWT (інакше 401)
+API -> API : 4. перевірка ролі й згоди
+alt роль дозволяє і є згода
+  API -> DB : 5. SELECT трекери
+  DB --> API : 6. рядки
+  API -> DB : 7. INSERT AuditLog: allowed
+else інакше
+  API -> DB : 8. INSERT AuditLog: denied
+end
+API --> F : 9. 200 JSON або 403
+F --> U : 10. список або помилка
+@enduml

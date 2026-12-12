@@ -1,0 +1,30 @@
+@startuml 05_sequence_monitoring
+!include common.iuml
+title Sequence — один цикл моніторингу
+participant "Celery Beat" as B
+participant "Parser" as P
+participant "Backend API" as API
+database "PostgreSQL" as DB
+participant "Telegram" as T
+actor "Користувач" as U
+B -> P : 1. fetch_and_parse_all()
+P -> API : 2. GET /trackers/active
+API -> DB : 3. SELECT активні трекери
+DB --> API : 4. рядки трекерів
+API --> P : 5. [id, url, network]
+P -> P : 6. парсинг сторінки (Playwright)
+P -> API : 7. POST /webhooks/{id}/{platform}
+API -> API : 8. валідація схеми (Pydantic)\nі якості даних
+alt дані невалідні
+  API -> DB : INSERT AuditLog: denied
+  API --> P : 422
+else дані валідні
+  API -> DB : 9. UPSERT *TrackerData
+  API -> API : 10. перевірка тригерів
+  opt тригер спрацював і є згода
+    API -> T : 11. send_message()
+    T -> U : 12. сповіщення про ціну
+  end
+  API --> P : 13. 200 OK
+end
+@enduml

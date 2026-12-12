@@ -1,0 +1,37 @@
+@startuml 01_use_case
+!include common.iuml
+left to right direction
+title Use Case — Photovision
+actor "Користувач" as U
+actor "Адміністратор" as A
+actor "Планувальник\n(Celery Beat + парсер)" as S
+actor "Telegram-бот" as T
+U <|-- A
+rectangle "Система Photovision" {
+  usecase "UC-01 Зареєструватися / увійти" as UC1
+  usecase "UC-02 Додати трекер товару" as UC2
+  usecase "UC-03 Переглянути трекери й ціни" as UC3
+  usecase "UC-04 Прив'язати Telegram" as UC4
+  usecase "UC-05 Надати / відкликати згоду" as UC5 #E3EEFB
+  usecase "UC-06 Перевірити товари за розкладом" as UC6 #E3EEFB
+  usecase "UC-07 Отримати сповіщення" as UC7
+  usecase "UC-08 Переглянути журнал аудиту" as UC8 #E3EEFB
+  usecase "Перевірити якість даних" as QC #E3EEFB
+  usecase "Записати подію в аудит" as AU #E3EEFB
+}
+U --> UC1
+U --> UC2
+U --> UC3
+U --> UC4
+U --> UC5
+U --> UC7
+A --> UC8
+S --> UC6
+UC7 --> T
+UC6 ..> QC : <<include>>
+UC2 ..> AU : <<include>>
+UC7 ..> UC5 : <<include>>\n(перевірка згоди)
+legend right
+  Блакитним — прецеденти data governance
+endlegend
+@enduml

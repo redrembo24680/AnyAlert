@@ -1,0 +1,7 @@
+!pragma layout smetana
+skinparam defaultFontName "Segoe UI"
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam ArrowColor #555555
+skinparam BorderColor #555555
+skinparam BackgroundColor white

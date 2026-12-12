@@ -1,0 +1,98 @@
+@startuml 03_class
+!include common.iuml
+hide circle
+skinparam classAttributeIconSize 0
+title Class Diagram — Photovision (backend/app/models)
+enum Role <<enumeration, KAN-121>> {
+  user
+  admin
+}
+class User {
+  id: int
+  email: str
+  full_name: str
+  hashed_password: str
+  is_email_verified: bool
+  telegram_id: int
+  created_at: datetime
+  role: Role
+}
+class ProductTracker {
+  id: int
+  user_id: FK
+  url: str
+  network: str
+  is_active: bool
+  created_at: datetime
+}
+class ProductTrackerTrigger {
+  id: int
+  tracker_id: FK
+  trigger_type: str
+  trigger_value: float
+  is_active: bool
+}
+abstract class TrackerData {
+  tracker_id: FK
+  last_price: float
+  last_old_price: float
+  last_discount_percent: float
+  last_availability: bool
+  last_checked_at: datetime
+}
+class RozetkaTrackerData
+class OlxTrackerData
+class PromTrackerData
+class AlloTrackerData
+class ComfyTrackerData
+class FoxtrotTrackerData
+class Consent <<KAN-124>> {
+  id: int
+  user_id: FK
+  purpose: str
+  granted_at: datetime
+  revoked_at: datetime
+}
+class AuditLog <<KAN-122>> {
+  id: int
+  actor_id: FK
+  action: str
+  resource: str
+  result: allowed | denied
+  detail: str
+  ip: str
+  created_at: datetime
+}
+class DataQualityRule <<KAN-125>> {
+  last_price > 0
+  last_old_price > 0
+  discount: 0..100 %
+  +check(payload): list[str]
+}
+class AccessPolicy <<поза прототипом>> #line.dashed {
+  id: int
+  role_id: FK
+  dataset_id: FK
+  effect: allow | deny
+}
+class Dataset <<поза прототипом>> #line.dashed {
+  id: int
+  name: str
+  classification: public | personal
+}
+User "*" --> "1" Role
+User "1" *-- "*" ProductTracker
+User "1" *-- "*" Consent
+User "1" -- "*" AuditLog : actor >
+ProductTracker "1" *-- "*" ProductTrackerTrigger
+ProductTracker "1" *-- "1" TrackerData
+TrackerData <|-- RozetkaTrackerData
+TrackerData <|-- OlxTrackerData
+TrackerData <|-- PromTrackerData
+TrackerData <|-- AlloTrackerData
+TrackerData <|-- ComfyTrackerData
+TrackerData <|-- FoxtrotTrackerData
+DataQualityRule ..> TrackerData : validates
+Role "1" .. "*" AccessPolicy
+AccessPolicy "*" .. "1" Dataset
+@enduml
